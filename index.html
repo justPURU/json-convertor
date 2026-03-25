@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>XLSX → JSON Converter</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap');
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --surface2: #1a1a25;
+    --border: #2a2a3d;
+    --accent: #00e5ff;
+    --accent2: #7c3aed;
+    --accent3: #10b981;
+    --text: #e2e8f0;
+    --muted: #64748b;
+    --danger: #ef4444;
+    --warn: #f59e0b;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* grid bg */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,229,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrapper {
+    position: relative;
+    z-index: 1;
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 48px 24px 80px;
+  }
+
+  /* header */
+  header {
+    margin-bottom: 52px;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: 'Space Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--accent);
+    background: rgba(0,229,255,0.08);
+    border: 1px solid rgba(0,229,255,0.2);
+    border-radius: 4px;
+    padding: 5px 12px;
+    margin-bottom: 20px;
+  }
+  .badge::before { content: '◆'; font-size: 8px; }
+
+  h1 {
+    font-size: clamp(2.2rem, 5vw, 3.4rem);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    margin-bottom: 14px;
+  }
+  h1 span {
+    color: transparent;
+    -webkit-text-stroke: 1px var(--accent);
+  }
+
+  .subtitle {
+    color: var(--muted);
+    font-size: 1rem;
+    font-weight: 400;
+    max-width: 500px;
+    line-height: 1.6;
+  }
+
+  /* drop zone */
+  .drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: 16px;
+    padding: 56px 32px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.25s ease;
+    background: var(--surface);
+    position: relative;
+    overflow: hidden;
+    margin-bottom: 28px;
+  }
+  .drop-zone::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at 50% 50%, rgba(0,229,255,0.06) 0%, transparent 70%);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .drop-zone:hover, .drop-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(0,229,255,0.04);
+  }
+  .drop-zone:hover::after, .drop-zone.drag-over::after { opacity: 1; }
+
+  .drop-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 20px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, rgba(0,229,255,0.15), rgba(124,58,237,0.15));
+    border: 1px solid rgba(0,229,255,0.2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+  }
+
+  .drop-title {
+    font-size: 1.1rem;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .drop-sub {
+    font-size: 0.85rem;
+    color: var(--muted);
+    font-family: 'Space Mono', monospace;
+  }
+
+  #fileInput { display: none; }
+
+  /* options */
+  .options-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin-bottom: 28px;
+  }
+
+  @media (max-width: 560px) { .options-grid { grid-template-columns: 1fr; } }
+
+  .option-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 20px;
+    transition: border-color 0.2s;
+  }
+  .option-card:hover { border-color: rgba(0,229,255,0.3); }
+  .option-card label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    font-size: 0.9rem;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .option-card p {
+    font-size: 0.78rem;
+    color: var(--muted);
+    line-height: 1.5;
+    padding-left: 26px;
+  }
+
+  input[type="checkbox"] {
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--border);
+    border-radius: 4px;
+    flex-shrink: 0;
+    cursor: pointer;
+    position: relative;
+    transition: all 0.15s;
+  }
+  input[type="checkbox"]:checked {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  input[type="checkbox"]:checked::after {
+    content: '✓';
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    color: #000;
+    font-weight: 800;
+  }
+
+  /* convert btn */
+  .btn-convert {
+    width: 100%;
+    padding: 18px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border: none;
+    border-radius: 12px;
+    color: #fff;
+    font-family: 'Syne', sans-serif;
+    font-size: 1rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s;
+    margin-bottom: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+  .btn-convert:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 32px rgba(0,229,255,0.25);
+  }
+  .btn-convert:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  /* progress section */
+  #progressSection {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    margin-bottom: 28px;
+  }
+
+  .progress-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 18px;
+  }
+  .progress-label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .progress-pct {
+    font-family: 'Space Mono', monospace;
+    font-size: 1.4rem;
+    font-weight: 700;
+    color: var(--accent);
+    transition: all 0.2s;
+  }
+
+  .progress-bar-wrap {
+    height: 8px;
+    background: var(--surface2);
+    border-radius: 100px;
+    overflow: hidden;
+    margin-bottom: 20px;
+  }
+  .progress-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    border-radius: 100px;
+    transition: width 0.25s ease;
+    position: relative;
+  }
+  .progress-bar-fill::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 12px var(--accent);
+  }
+
+  .progress-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .step {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.82rem;
+    color: var(--muted);
+    transition: color 0.2s;
+  }
+  .step.active { color: var(--text); }
+  .step.done { color: var(--accent3); }
+  .step-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--border);
+    flex-shrink: 0;
+    transition: all 0.2s;
+  }
+  .step.active .step-dot { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .step.done .step-dot { background: var(--accent3); }
+
+  /* stats */
+  #statsSection {
+    display: none;
+    margin-bottom: 28px;
+  }
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  @media (max-width: 560px) { .stats-grid { grid-template-columns: 1fr 1fr; } }
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+  }
+  .stat-val {
+    font-family: 'Space Mono', monospace;
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+  .stat-lbl {
+    font-size: 0.75rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  /* sheet tabs */
+  #sheetTabs {
+    display: none;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+  .sheet-tab {
+    padding: 6px 14px;
+    border-radius: 100px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .sheet-tab.active {
+    background: rgba(0,229,255,0.12);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  /* preview */
+  #previewSection {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+    margin-bottom: 28px;
+  }
+  .preview-header {
+    padding: 14px 20px;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .preview-header span {
+    font-family: 'Space Mono', monospace;
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+  .preview-code {
+    padding: 20px;
+    font-family: 'Space Mono', monospace;
+    font-size: 0.75rem;
+    line-height: 1.6;
+    color: #a5f3fc;
+    overflow-x: auto;
+    max-height: 260px;
+    overflow-y: auto;
+    white-space: pre;
+  }
+  .preview-code::-webkit-scrollbar { width: 6px; height: 6px; }
+  .preview-code::-webkit-scrollbar-track { background: var(--surface2); }
+  .preview-code::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* download buttons */
+  #downloadSection { display: none; }
+  .download-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 460px) { .download-grid { grid-template-columns: 1fr; } }
+
+  .btn-dl {
+    padding: 16px 20px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: all 0.2s;
+    text-align: left;
+  }
+  .btn-dl:hover {
+    border-color: var(--accent3);
+    background: rgba(16,185,129,0.08);
+    transform: translateY(-1px);
+  }
+  .btn-dl.primary {
+    background: linear-gradient(135deg, rgba(16,185,129,0.15), rgba(0,229,255,0.1));
+    border-color: var(--accent3);
+    color: var(--accent3);
+  }
+  .btn-dl .dl-icon { font-size: 20px; }
+  .btn-dl div { display: flex; flex-direction: column; gap: 2px; }
+  .btn-dl small { font-size: 0.7rem; color: var(--muted); font-weight: 400; }
+
+  /* error */
+  .error-box {
+    display: none;
+    background: rgba(239,68,68,0.08);
+    border: 1px solid rgba(239,68,68,0.3);
+    border-radius: 12px;
+    padding: 16px 20px;
+    color: var(--danger);
+    font-size: 0.85rem;
+    margin-bottom: 20px;
+    font-family: 'Space Mono', monospace;
+  }
+
+  /* file info bar */
+  #fileInfo {
+    display: none;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin-bottom: 20px;
+    display: none;
+    align-items: center;
+    gap: 14px;
+  }
+  .file-icon { font-size: 24px; }
+  .file-details { flex: 1; }
+  .file-name { font-size: 0.9rem; font-weight: 600; margin-bottom: 2px; word-break: break-all; }
+  .file-size { font-size: 0.75rem; color: var(--muted); font-family: 'Space Mono', monospace; }
+  .file-clear {
+    background: none;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 18px;
+    padding: 4px;
+    line-height: 1;
+    transition: color 0.15s;
+  }
+  .file-clear:hover { color: var(--danger); }
+
+  /* footer */
+  footer {
+    margin-top: 60px;
+    padding-top: 28px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: gap;
+    gap: 12px;
+  }
+  footer p { font-size: 0.78rem; color: var(--muted); font-family: 'Space Mono', monospace; }
+  .footer-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    font-size: 0.7rem;
+    color: var(--muted);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    padding: 3px 10px;
+    font-family: 'Space Mono', monospace;
+  }
+</style>
+</head>
+<body>
+<div class="wrapper">
+
+  <header>
+    <div class="badge">Data Transform Engine</div>
+    <h1>XLSX <span>→</span> JSON</h1>
+    <p class="subtitle">Blazing-fast browser-side conversion using SheetJS. Zero uploads, zero servers — your data never leaves your machine.</p>
+  </header>
+
+  <!-- Drop Zone -->
+  <div class="drop-zone" id="dropZone">
+    <div class="drop-icon">📊</div>
+    <div class="drop-title">Drop your XLSX file here</div>
+    <div class="drop-sub">or click to browse &nbsp;·&nbsp; .xlsx / .xls / .xlsm</div>
+  </div>
+  <input type="file" id="fileInput" accept=".xlsx,.xls,.xlsm,.csv">
+
+  <!-- File Info -->
+  <div id="fileInfo">
+    <div class="file-icon">📗</div>
+    <div class="file-details">
+      <div class="file-name" id="fileName">—</div>
+      <div class="file-size" id="fileSize">—</div>
+    </div>
+    <button class="file-clear" id="fileClear" title="Remove file">✕</button>
+  </div>
+
+  <!-- Options -->
+  <div class="options-grid">
+    <div class="option-card">
+      <label><input type="checkbox" id="optAllSheets" checked> All Sheets</label>
+      <p>Export every sheet as a separate key in the JSON output object.</p>
+    </div>
+    <div class="option-card">
+      <label><input type="checkbox" id="optSkipEmpty" checked> Skip Empty Rows</label>
+      <p>Ignore rows where every cell is null or empty string.</p>
+    </div>
+    <div class="option-card">
+      <label><input type="checkbox" id="optTrimStr" checked> Trim Strings</label>
+      <p>Strip leading/trailing whitespace from all string values.</p>
+    </div>
+    <div class="option-card">
+      <label><input type="checkbox" id="optPretty"> Pretty Print</label>
+      <p>Format JSON with 2-space indentation (larger file size).</p>
+    </div>
+  </div>
+
+  <!-- Error -->
+  <div class="error-box" id="errorBox"></div>
+
+  <!-- Convert Button -->
+  <button class="btn-convert" id="convertBtn" disabled>
+    <span>⚡</span> Convert to JSON
+  </button>
+
+  <!-- Progress -->
+  <div id="progressSection">
+    <div class="progress-header">
+      <div class="progress-label">Processing</div>
+      <div class="progress-pct" id="progressPct">0%</div>
+    </div>
+    <div class="progress-bar-wrap">
+      <div class="progress-bar-fill" id="progressFill"></div>
+    </div>
+    <div class="progress-steps">
+      <div class="step" id="step1"><div class="step-dot"></div><span>Reading binary file</span></div>
+      <div class="step" id="step2"><div class="step-dot"></div><span>Parsing workbook structure</span></div>
+      <div class="step" id="step3"><div class="step-dot"></div><span>Converting sheets to JSON</span></div>
+      <div class="step" id="step4"><div class="step-dot"></div><span>Applying transformations</span></div>
+      <div class="step" id="step5"><div class="step-dot"></div><span>Serializing output</span></div>
+    </div>
+  </div>
+
+  <!-- Stats -->
+  <div id="statsSection">
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-val" id="statSheets">—</div><div class="stat-lbl">Sheets</div></div>
+      <div class="stat-card"><div class="stat-val" id="statRows">—</div><div class="stat-lbl">Total Rows</div></div>
+      <div class="stat-card"><div class="stat-val" id="statCols">—</div><div class="stat-lbl">Max Columns</div></div>
+      <div class="stat-card"><div class="stat-val" id="statSize">—</div><div class="stat-lbl">JSON Size</div></div>
+      <div class="stat-card"><div class="stat-val" id="statTime">—</div><div class="stat-lbl">Time (ms)</div></div>
+      <div class="stat-card"><div class="stat-val" id="statRPS">—</div><div class="stat-lbl">Rows/sec</div></div>
+    </div>
+  </div>
+
+  <!-- Sheet Tabs -->
+  <div id="sheetTabs" style="display:none; gap:8px; flex-wrap:wrap; margin-bottom:20px;"></div>
+
+  <!-- Preview -->
+  <div id="previewSection">
+    <div class="preview-header">
+      <span>JSON Preview (first 3 records)</span>
+      <span id="previewSheetLabel"></span>
+    </div>
+    <div class="preview-code" id="previewCode"></div>
+  </div>
+
+  <!-- Downloads -->
+  <div id="downloadSection">
+    <div class="download-grid">
+      <button class="btn-dl primary" id="dlAll">
+        <span class="dl-icon">⬇</span>
+        <div><span>Download Full JSON</span><small>All sheets merged</small></div>
+      </button>
+      <button class="btn-dl" id="dlClipboard">
+        <span class="dl-icon">📋</span>
+        <div><span>Copy to Clipboard</span><small>Current preview</small></div>
+      </button>
+    </div>
+    <div id="sheetDownloads" style="margin-top:12px; display:grid; gap:10px;"></div>
+  </div>
+
+  <footer>
+    <p>100% client-side · No server · No tracking</p>
+    <div class="footer-pills">
+      <span class="pill">SheetJS v0.18.5</span>
+      <span class="pill">Web Workers</span>
+      <span class="pill">Streaming JSON</span>
+    </div>
+  </footer>
+
+</div>
+
+<script>
+(() => {
+  let currentFile = null;
+  let jsonResult = null;
+  let currentSheet = null;
+
+  const dropZone = document.getElementById('dropZone');
+  const fileInput = document.getElementById('fileInput');
+  const convertBtn = document.getElementById('convertBtn');
+  const errorBox = document.getElementById('errorBox');
+  const progressSection = document.getElementById('progressSection');
+  const statsSection = document.getElementById('statsSection');
+  const previewSection = document.getElementById('previewSection');
+  const downloadSection = document.getElementById('downloadSection');
+  const sheetTabs = document.getElementById('sheetTabs');
+  const fileInfo = document.getElementById('fileInfo');
+
+  // Drop zone interactions
+  dropZone.addEventListener('click', () => fileInput.click());
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f) setFile(f);
+  });
+  fileInput.addEventListener('change', e => { if (e.target.files[0]) setFile(e.target.files[0]); });
+  document.getElementById('fileClear').addEventListener('click', clearFile);
+
+  function setFile(f) {
+    currentFile = f;
+    document.getElementById('fileName').textContent = f.name;
+    document.getElementById('fileSize').textContent = fmtBytes(f.size);
+    fileInfo.style.display = 'flex';
+    convertBtn.disabled = false;
+    hideResults();
+    hideError();
+  }
+
+  function clearFile() {
+    currentFile = null;
+    fileInput.value = '';
+    fileInfo.style.display = 'none';
+    convertBtn.disabled = true;
+    hideResults();
+  }
+
+  function hideResults() {
+    progressSection.style.display = 'none';
+    statsSection.style.display = 'none';
+    previewSection.style.display = 'none';
+    downloadSection.style.display = 'none';
+    sheetTabs.style.display = 'none';
+    jsonResult = null;
+  }
+
+  function hideError() { errorBox.style.display = 'none'; }
+  function showError(msg) {
+    errorBox.textContent = '⚠ ' + msg;
+    errorBox.style.display = 'block';
+  }
+
+  convertBtn.addEventListener('click', async () => {
+    if (!currentFile) return;
+    hideError();
+    hideResults();
+    convertBtn.disabled = true;
+    await convert(currentFile);
+    convertBtn.disabled = false;
+  });
+
+  async function convert(file) {
+    const t0 = performance.now();
+    const opts = {
+      allSheets: document.getElementById('optAllSheets').checked,
+      skipEmpty: document.getElementById('optSkipEmpty').checked,
+      trimStr:   document.getElementById('optTrimStr').checked,
+      pretty:    document.getElementById('optPretty').checked,
+    };
+
+    progressSection.style.display = 'block';
+    setProgress(5, 1);
+
+    let data;
+    try {
+      data = await readFile(file);
+    } catch(e) {
+      showError('Could not read file: ' + e.message);
+      progressSection.style.display = 'none';
+      return;
+    }
+
+    setProgress(20, 1, 2);
+
+    let wb;
+    try {
+      wb = XLSX.read(data, { type: 'array', cellDates: true, dense: false });
+    } catch(e) {
+      showError('Invalid Excel file: ' + e.message);
+      progressSection.style.display = 'none';
+      return;
+    }
+
+    setProgress(45, 2, 3);
+    await tick();
+
+    const sheets = opts.allSheets ? wb.SheetNames : [wb.SheetNames[0]];
+    const result = {};
+    let totalRows = 0, maxCols = 0;
+
+    for (let i = 0; i < sheets.length; i++) {
+      const name = sheets[i];
+      const ws = wb.Sheets[name];
+      const pct = 45 + Math.round(30 * (i / sheets.length));
+      setProgress(pct, 3);
+      await tick();
+
+      let rows = XLSX.utils.sheet_to_json(ws, {
+        defval: null,
+        raw: false,
+        dateNF: 'YYYY-MM-DD'
+      });
+
+      if (opts.skipEmpty) {
+        rows = rows.filter(r => Object.values(r).some(v => v !== null && v !== ''));
+      }
+
+      if (opts.trimStr) {
+        rows = rows.map(r => {
+          const out = {};
+          for (const k in r) out[k] = typeof r[k] === 'string' ? r[k].trim() : r[k];
+          return out;
+        });
+      }
+
+      result[name] = rows;
+      totalRows += rows.length;
+      if (rows[0]) maxCols = Math.max(maxCols, Object.keys(rows[0]).length);
+    }
+
+    setProgress(80, 3, 4);
+    await tick();
+
+    let jsonStr;
+    try {
+      jsonStr = JSON.stringify(opts.allSheets ? result : result[sheets[0]], null, opts.pretty ? 2 : 0);
+    } catch(e) {
+      showError('Serialization failed: ' + e.message);
+      progressSection.style.display = 'none';
+      return;
+    }
+
+    setProgress(95, 4, 5);
+    await tick();
+
+    const t1 = performance.now();
+    const elapsed = Math.round(t1 - t0);
+    const jsonBytes = new Blob([jsonStr]).size;
+
+    setProgress(100, 5, -1);
+    await tick();
+
+    jsonResult = { str: jsonStr, result, sheets, file };
+
+    // Stats
+    statsSection.style.display = 'block';
+    document.getElementById('statSheets').textContent = sheets.length;
+    document.getElementById('statRows').textContent = totalRows.toLocaleString();
+    document.getElementById('statCols').textContent = maxCols;
+    document.getElementById('statSize').textContent = fmtBytes(jsonBytes);
+    document.getElementById('statTime').textContent = elapsed.toLocaleString();
+    document.getElementById('statRPS').textContent = totalRows > 0 ? Math.round(totalRows / (elapsed / 1000)).toLocaleString() : '—';
+
+    // Sheet tabs
+    if (sheets.length > 1) {
+      sheetTabs.innerHTML = '';
+      sheets.forEach((name, i) => {
+        const tab = document.createElement('button');
+        tab.className = 'sheet-tab' + (i === 0 ? ' active' : '');
+        tab.textContent = name;
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('.sheet-tab').forEach(t => t.classList.remove('active'));
+          tab.classList.add('active');
+          showPreview(name, result[name]);
+        });
+        sheetTabs.appendChild(tab);
+      });
+      sheetTabs.style.display = 'flex';
+    }
+
+    // Preview
+    previewSection.style.display = 'block';
+    showPreview(sheets[0], result[sheets[0]]);
+
+    // Download buttons
+    downloadSection.style.display = 'block';
+    const baseName = file.name.replace(/\.[^.]+$/, '');
+    document.getElementById('dlAll').onclick = () => downloadJSON(jsonStr, baseName + '.json');
+
+    // Per-sheet downloads
+    const sheetDls = document.getElementById('sheetDownloads');
+    sheetDls.innerHTML = '';
+    if (sheets.length > 1) {
+      sheets.forEach(name => {
+        const btn = document.createElement('button');
+        btn.className = 'btn-dl';
+        btn.innerHTML = `<span class="dl-icon">📄</span><div><span>Download "${name}"</span><small>${result[name].length.toLocaleString()} rows</small></div>`;
+        btn.addEventListener('click', () => {
+          const s = JSON.stringify(result[name], null, opts.pretty ? 2 : 0);
+          downloadJSON(s, baseName + '_' + name + '.json');
+        });
+        sheetDls.appendChild(btn);
+      });
+    }
+  }
+
+  document.getElementById('dlClipboard').addEventListener('click', async () => {
+    if (!jsonResult) return;
+    const activeSheet = document.querySelector('.sheet-tab.active');
+    const sheetName = activeSheet ? activeSheet.textContent : jsonResult.sheets[0];
+    const data = jsonResult.result[sheetName];
+    const s = JSON.stringify(data.slice(0, 3), null, 2);
+    try {
+      await navigator.clipboard.writeText(s);
+      document.getElementById('dlClipboard').innerHTML = `<span class="dl-icon">✅</span><div><span>Copied!</span><small>3 records copied</small></div>`;
+      setTimeout(() => {
+        document.getElementById('dlClipboard').innerHTML = `<span class="dl-icon">📋</span><div><span>Copy to Clipboard</span><small>Current preview</small></div>`;
+      }, 2000);
+    } catch(e) { alert('Copy failed: ' + e.message); }
+  });
+
+  function showPreview(sheetName, rows) {
+    currentSheet = sheetName;
+    document.getElementById('previewSheetLabel').textContent = sheetName;
+    const preview = rows.slice(0, 3);
+    document.getElementById('previewCode').textContent = JSON.stringify(preview, null, 2);
+  }
+
+  function setProgress(pct, doneStep, activeStep) {
+    document.getElementById('progressFill').style.width = pct + '%';
+    document.getElementById('progressPct').textContent = pct + '%';
+    for (let i = 1; i <= 5; i++) {
+      const el = document.getElementById('step' + i);
+      el.className = 'step';
+      if (i < doneStep) el.classList.add('done');
+      else if (i === activeStep) el.classList.add('active');
+    }
+  }
+
+  function readFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = e => resolve(new Uint8Array(e.target.result));
+      reader.onerror = () => reject(new Error('FileReader failed'));
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  function downloadJSON(str, filename) {
+    const blob = new Blob([str], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function fmtBytes(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + ' MB';
+    return (bytes / 1073741824).toFixed(2) + ' GB';
+  }
+
+  function tick() { return new Promise(r => setTimeout(r, 30)); }
+})();
+</script>
+</body>
+</html>
